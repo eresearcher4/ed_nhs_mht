@@ -1,0 +1,38 @@
+Prepared by: Ezekwesiri Nwanosike
+Year: 2026
+
+
+Project folder: eating_disorder_project
+
+Folder contents:
+--------------------------------------------------------------------------------------------
+data_clean == folder for analysis-ready datasets (leave empty to avoid exporting data from SDE) 
+description_raw_data == folder with text description of raw data import and psql for extraction of data from database
+data_raw == folder for raw input data (do not export)
+output == contains outputs (summary tables and figures/plots)
+R == R folder holding installed packages
+first.Rproj == project file with files for Eating  disorder data workflow
+admission_clean_alt.rds == rds file storing intermediate dataset derived by linking admission and referral-appointment data.
+appointment_clean_alt.rds == rds file storing large appointments dataset (4 million rows).
+ref_appt.rds == rds file storing intermediate dataset derived by linking referral and appointment data.
+--------------------------	-------------------------------------------------------
+This project is implemented entirely using R Markdown (.Rmd) files
+Each R Markdown document contains code for loading data, cleaning data, deriving analysis data, validating data, analysing/modeling/exploring data:
+* 1.	cleaningED_alt.Rmd == R markdown file with code pipelines/chunks for data extraction, cleaning and derivation of analysis dataset(s)
+* 2.	explore_and_summary.Rmd == R markdown file with code pipelines/chunks for cohort(s) visualisation, data exploration and summary statistics
+* 3.	modeling2.Rmd == R markdown file with code pipelines/chunks for running regression models 
+* 4.	modeling_viz.Rmd == R markdown file with code pipelines/chunks for visualisation of regression models (Forest plots) 
+* 5.	validation_and_output.Rmd == R markdown file with code pipelines/chunks for validity checks on data
+* 6.	session_info.Rmd == run code to capture relevant session information including package info (fingerprint for auditing purposes)
+* 7.	session_info.txt == package versions and session info in a text file to enable reproducibility
+
+This reflects the original workflow used within a secure data environment
+
+Note: 
+Run cleaningED_alt.Rmd first. Run modeling_viz.Rmd AFTER modeling2.Rmd.
+
+Generate analysis-ready data from Rmd file (R notebook chunk and save where appropriate) for example in cleaningED_alt.Rmd:
+```{r saving ouput table as csv}
+write_lines("Analysis data", here("clean_data", "analysis_cohort_tab.csv"))
+write.table(analysis1, here("clean_data", "analysis_cohort_tab.csv"), sep=",", row.names = FALSE, append = TRUE)
+```  

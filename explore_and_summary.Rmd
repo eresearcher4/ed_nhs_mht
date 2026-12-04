@@ -1,0 +1,241 @@
+---
+title: "summary and exploration"
+output: html_document
+---
+
+**Overlaps**
+
+```{r data sources}
+ed_ref <- unique(cohort_master$patient_id_clean[cohort_master$cohort1==1])
+ed_str<- unique(cohort_master$patient_id_clean[cohort_master$cohort2==1])
+ed_nlp<- unique(cohort_master$patient_id_clean[cohort_master$ed_label_nlp=="ED"])
+```
+
+
+```{r}
+venn_data <- list(
+    ref_ed_team=ed_ref,
+    str_ed=ed_str,
+    nlp_ed=ed_nlp
+    )
+
+venn <- ggvenn(venn_data,
+       fill_color = c("blue", "red", "orange"),
+       stroke_size = 0.5,
+       set_name_size = 4
+)
+
+#venn diagram suggests low overlap between cohorts
+ggsave(here("output", "figures", "venn_diagram.png"), plot = venn)
+```
+
+```{r Any evidence of ED either from contacts or diagnosis}
+cont_table1 <- cohort_master_ed0 %>% 
+    
+  summarise(across(where(is.numeric), ~paste0(
+    round(mean(.x, na.rm = TRUE), 2), " (", round(sd(.x, na.rm = TRUE), 2), ") | ",
+    round(median(.x, na.rm = TRUE), 2), " (",
+    round(quantile(.x, probs=0.25, na.rm = TRUE), 2), "-",
+    round(quantile(.x, probs=0.75, na.rm = TRUE), 2), ") | ",
+    round(min(.x, na.rm = TRUE), 0), "-", round(max(.x, na.rm = TRUE), 0)))) %>% 
+     
+#reshape the data to have the variables as rows and statistics as columns
+
+  pivot_longer(everything(),
+    names_to = c("Variable"),
+    values_to = "Summary")
+   
+
+cat_table1 <- 
+  cohort_master_ed0 %>%  
+  select(where(~is.factor(.x) || is.character(.x))) %>% 
+    pivot_longer(everything()) %>% 
+    count(name, value) %>% 
+    group_by(name) %>% 
+    mutate(
+      N=sum(n),
+      pct=n/N*100,
+      Summary=ifelse(n<5,"<5", #cell suppresion for low counts
+                     sprintf("%d/%d (%.1f%%)", round5(n), round5(N), n/N*100)),
+      Variable=paste0(name, ": ", value)) %>% 
+    
+    ungroup() %>% 
+    select(Variable, Summary)
+
+bind_rows(cont_table1, cat_table1) %>% 
+    knitr::kable(
+      caption = paste0("Descriptive summaries of overall patients n=", round5(nrow(cohort_master_ed0))))
+
+
+a <- bind_rows(cont_table1, cat_table1)
+write_lines("All descriptives", here("output", "tables", "all_stats.csv"))
+write.table(a, here("output", "tables", "all_stats.csv"), sep=",", row.names = FALSE, append = TRUE)
+```
+
+
+```{r cohort from ED specialist Teams}
+cont_table1a <- cohort_master_ed0 %>% filter(cohort1==1) %>% 
+    
+  summarise(across(where(is.numeric), ~paste0(
+    round(mean(.x, na.rm = TRUE), 2), " (", round(sd(.x, na.rm = TRUE), 2), ") | ",
+    round(median(.x, na.rm = TRUE), 2), " (",
+    round(quantile(.x, probs=0.25, na.rm = TRUE), 2), "-",
+    round(quantile(.x, probs=0.75, na.rm = TRUE), 2), ") | ",
+    round(min(.x, na.rm = TRUE), 0), "-", round(max(.x, na.rm = TRUE), 0)))) %>% 
+     
+#reshape the data to have the variables as rows and statistics as columns
+
+  pivot_longer(everything(),
+    names_to = c("Variable"),
+    values_to = "Summary")
+   
+
+cat_table1a <- 
+  cohort_master_ed0 %>% filter(cohort1==1) %>% 
+  select(where(~is.factor(.x) || is.character(.x))) %>% 
+    pivot_longer(everything()) %>% 
+    count(name, value) %>% 
+    group_by(name) %>% 
+    mutate(
+      N=sum(n),
+      pct=n/N*100,
+      Summary=ifelse(n<5,"<5", #cell suppresion for low counts
+                     sprintf("%d/%d (%.1f%%)", round5(n), round5(N), n/N*100)),
+      Variable=paste0(name, ": ", value)) %>% 
+    
+    ungroup() %>% 
+    select(Variable, Summary)
+
+bind_rows(cont_table1a, cat_table1a) %>% 
+    knitr::kable(
+      caption = paste0("Descriptive summaries of patients (referred ED specialist Teams) n=", round5(nrow(cohort_master_ed0%>% filter(cohort1==1)))))
+
+b <- bind_rows(cont_table1, cat_table1)
+write_lines("ED referral descriptives", here("output", "tables", "ed_ref_stats.csv"))
+write.table(b, here("output", "tables", "ed_ref_stats.csv"), sep=",", row.names = FALSE, append = TRUE)
+```
+
+
+```{r}
+cont_table1b <- cohort_master_ed0 %>% filter(cohort2==1&cohort1==0&ed_label_nlp!="ED")%>% 
+    
+  summarise(across(where(is.numeric), ~paste0(
+    round(mean(.x, na.rm = TRUE), 2), " (", round(sd(.x, na.rm = TRUE), 2), ") | ",
+    round(median(.x, na.rm = TRUE), 2), " (",
+    round(quantile(.x, probs=0.25, na.rm = TRUE), 2), "-",
+    round(quantile(.x, probs=0.75, na.rm = TRUE), 2), ") | ",
+    round(min(.x, na.rm = TRUE), 0), "-", round(max(.x, na.rm = TRUE), 0)))) %>% 
+     
+#reshape the data to have the variables as rows and statistics as columns
+
+  pivot_longer(everything(),
+    names_to = c("Variable"),
+    values_to = "Summary")
+   
+
+cat_table1b <- 
+  cohort_master_ed0 %>% filter(cohort2==1&cohort1==0&ed_label_nlp!="ED") %>% 
+  select(where(~is.factor(.x) || is.character(.x))) %>% 
+    pivot_longer(everything()) %>% 
+    count(name, value) %>% 
+    group_by(name) %>% 
+    mutate(
+      N=sum(n),
+      pct=n/N*100,
+      Summary=ifelse(n<5,"<5", #cell suppresion for low counts
+                     sprintf("%d/%d (%.1f%%)", round5(n), round5(N), n/N*100)),
+      Variable=paste0(name, ": ", value)) %>% 
+    
+    ungroup() %>% 
+    select(Variable, Summary)
+
+bind_rows(cont_table1b, cat_table1b) %>% 
+    knitr::kable(
+      caption = paste0("Descriptive summaries of patients (structured) n=", round5(nrow(cohort_master_ed0%>% filter(cohort2==1&cohort1==0&ed_label_nlp!="ED")))))
+
+d <- bind_rows(cont_table1, cat_table1)
+write_lines("ED structured descriptives", here("output", "tables", "ed_str_stats.csv"))
+write.table(d, here("output", "tables", "ed_str_stats.csv"), sep=",", row.names = FALSE, append = TRUE)
+```
+
+```{r}
+cont_table1c <- cohort_master_ed0 %>% filter(ed_label_nlp=="ED"&cohort2==0&cohort1==0)%>% 
+    
+  summarise(across(where(is.numeric), ~paste0(
+    round(mean(.x, na.rm = TRUE), 2), " (", round(sd(.x, na.rm = TRUE), 2), ") | ",
+    round(median(.x, na.rm = TRUE), 2), " (",
+    round(quantile(.x, probs=0.25, na.rm = TRUE), 2), "-",
+    round(quantile(.x, probs=0.75, na.rm = TRUE), 2), ") | ",
+    round(min(.x, na.rm = TRUE), 0), "-", round(max(.x, na.rm = TRUE), 0)))) %>% 
+     
+#reshape the data to have the variables as rows and statistics as columns
+
+  pivot_longer(everything(),
+    names_to = c("Variable"),
+    values_to = "Summary")
+   
+
+cat_table1c <- 
+  cohort_master_ed0 %>% filter(ed_label_nlp=="ED"&cohort2==0&cohort1==0) %>% 
+  select(where(~is.factor(.x) || is.character(.x))) %>% 
+    pivot_longer(everything()) %>% 
+    count(name, value) %>% 
+    group_by(name) %>% 
+    mutate(
+      N=sum(n),
+      pct=n/N*100,
+      Summary=ifelse(n<5,"<5", #cell suppresion for low counts
+                     sprintf("%d/%d (%.1f%%)", round5(n), round5(N), n/N*100)),
+      Variable=paste0(name, ": ", value)) %>% 
+    
+    ungroup() %>% 
+    select(Variable, Summary)
+
+bind_rows(cont_table1c, cat_table1c) %>% 
+    knitr::kable(
+      caption = paste0("Descriptive summaries of patients (NLP) n=", round5(nrow(cohort_master_ed0%>% filter(ed_label_nlp=="ED"&cohort2==0&cohort1==0)))))
+
+c <- bind_rows(cont_table1, cat_table1)
+write_lines("ED NLP descriptives", here("output", "tables", "nlp_ed_stats.csv"))
+write.table(c, here("output", "tables", "nlp_ed_stats.csv"), sep=",", row.names = FALSE, append = TRUE)
+```
+
+
+```{r}
+cohort_master_ed_var <- cohort_master%>% 
+mutate(source_strata1=factor(case_when(cohort1==1 ~ "ed_referral_team", cohort2==1&cohort1==0&ed_label_nlp!="ED" ~"str", ed_label_nlp=="ED"&cohort2==0&cohort1==0 ~"nlp", TRUE ~ "none")))
+cohort_master_ed_var <- droplevels(subset(cohort_master_ed_var, source_strata1 !="none"))
+```
+
+```{r}
+
+yearly_prop1 <- cohort_master_ed_var %>%
+  mutate(year=year(date)) %>% 
+  group_by(year, source_strata1) %>% 
+  summarise(
+    n_cases=n_distinct(patient_id_clean),
+    .groups = "drop"
+  ) %>% 
+  group_by(year) %>% 
+  ungroup()
+```
+
+
+```{r}
+s <- ggplot(yearly_prop1, aes(x=year, y=n_cases, colour=source_strata1, group=source_strata1)) +
+  geom_line(linewidth=1.2) +
+  geom_point(size=3)+
+  #scale_y_continuous(labels=scales::percent_format(accuracy = 1))+
+  labs(x="year", y="cases recorded", colour="Strata", title="rates of ED recording or identification by cohort") + theme_minimal()
+
+ggsave(here("output", "figures", "cohorts_trend.png"), plot = s)
+```
+
+
+
+
+
+
+
+
+

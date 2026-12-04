@@ -1,0 +1,244 @@
+---
+title: "validation and output"
+author: "EMN"
+date: "14/04/2026"
+output: html_document
+---
+
+**validate raw data**
+```{r}
+validate_data <- function(df, max_levels=15, top_n=10){
+  stopifnot(is.data.frame(df))
+  
+#per-column summary
+  col_summary <- tibble(
+    variable = names(df),
+    class = map_chr(df, ~ paste(class(.x), collapse = "/")),
+    n_unique = map_int(df, n_distinct),
+    n_missing = map_int(df, ~sum(is.na(.x))),
+    pct_missing = round(100*n_missing/nrow(df), 2),
+    n_blank = map_int(df, ~sum(is.na(.x) | trimws(as.character(.x))=="")),
+    example = map_chr(df, ~{
+      x <- .x[!is.na(.x)]
+      if(!length(x)) return(NA_character_)
+      paste(utils::head(unique(as.character(x)), 3), collapse = " | ")
+    })
+  )
+
+# levels for categorical/low-cardinality vars
+level_summary <- df %>% 
+  select(where(~is.character(.x) || is.factor(.x) || is.logical(.x) ||
+                 (is.numeric(.x) && n_distinct(.x) <= max_levels))) %>% 
+    imap_dfr(~{
+      tab <- sort(table(.x, useNA = "ifany"), decreasing = TRUE)
+      tibble(
+        variable=.y,
+        level=names(tab),
+        n=as.integer(tab),
+        pct=round(100*as.integer(tab)/nrow(df), 2)
+      ) %>% 
+        slice_head(n=top_n)
+    })
+  
+#row completeness
+  row_summary <- tibble(
+    n_rows=nrow(df),
+    n_cols=ncol(df),
+    complete_rows=sum(complete.cases(df)),
+    pct_complete=round(100*complete_rows/nrow(df), 2),
+    dup_rows=sum(duplicated(df)),
+    all_na_cols=paste(names(df)[map_lgl(df, ~all(is.na(.x)))], collapse = ", "),
+    constant_cols=paste(names(df)[map_lgl(df, ~n_distinct(.x, na.rm=TRUE) <= 1)], 
+                        collapse = ", ")
+  )
+  list(
+    overview=row_summary,
+    columns=col_summary,
+    levels=level_summary
+  )
+}
+```
+
+
+```{r}
+validate_data(patients)
+```
+
+```{r}
+validate_data(referrals)
+```
+
+```{r}
+validate_data(appointments)
+```
+
+```{r}
+validate_data(admissions)
+```
+
+```{r}
+validate_data(diagnosis)
+```
+
+
+```{r}
+med_valid <- medication_nlp%>% select(c(drug_name, brand_name))
+validate_data(med_valid)
+```
+
+**validate intermediate/clean data**
+```{r basic validation of clean data}
+rules_patient <- function(df) df %>% 
+  assert(is_uniq, patient_id_clean) %>% 
+  assert(not_na, patient_id_clean, date_of_birth, gender) %>% 
+  assert(in_set(c("Male", "Female", "Not known")), gender) %>% 
+  assert(in_set(c("White", "Not known", "Other", "Mixed", "Black", "Asian")), ethnicity) %>% 
+  verify(all(date_of_birth >=as.Date("1890-01-01"), na.rm=TRUE)) %>% 
+  verify(all(date_of_birth<=Sys.Date(), na.rm=TRUE))
+  
+rules_ses <- function(df) {
+  valid_imd <- c("1","2","3","4","5")
+  df %>% 
+  assert(is_uniq, patient_id_clean) %>% 
+  assert(not_na, patient_id_clean, imd_quintile) %>% 
+  assert(in_set(valid_imd), imd_quintile)} 
+
+rules_referrals <- function(df) df %>% 
+  assert(not_na, patient_id_clean, referraldatetime) %>% 
+  verify(all(is.na(dischargedatetime) | referraldatetime<=dischargedatetime))
+
+rules_admissions <- function(df) df %>% 
+  assert(not_na, patient_id_clean, admission_date) %>% 
+  verify(all(is.na(inpatient_disch_date) | inpatient_disch_date>=admission_date)) %>% 
+  verify(all(is.na(length_of_stay) | length_of_stay>=0)) 
+
+rules_diagnosis <- function(df) { 
+  valid_f50 <- c("F50", "F500", "F501", "F502","F503", "F504", "F505", "F508", "F509")
+  df %>%
+  assert(not_na, patient_id_clean, icd10_code, diagnosis_start_date) %>% 
+  assert(in_set(valid_f50), icd10_code)}
+
+rules_diagnosis_nlp <- function(df) { 
+  valid_nlp <- c("f50", "f500", "f502", "f5082")
+  df %>% 
+    assert(not_na, patient_id_clean, entry_date, icd10_code) %>% 
+    assert(in_set(valid_nlp), icd10_code)}
+
+rules_medication_nlp <- function(df) df %>%
+    assert(not_na, patient_id_clean, document_date, drug_name) 
+
+rules_psychotherapy_nlp <- function(df) df %>% 
+    assert(not_na, patient_id_clean, document_date, group_name) 
+```
+
+
+```{r}
+table_checks <- list(
+  patient = safely(rules_patient)(patient_clean_alt),
+  deprivation = safely(rules_ses)(ses_clean_alt), 
+  inpatient = safely(rules_admissions)(admission_clean_alt),
+  referral = safely(rules_referrals)(ref_appt),
+  diagnosis = safely(rules_diagnosis)(diagnosis_clean_alt),
+  nlp_diagnosis = safely(rules_diagnosis_nlp) (diagnosis_nlp_clean_alt),
+  nlp_medication = safely(rules_medication_nlp)(medication_nlp_clean_alt),
+  nlp_psychotherapy = safely(rules_psychotherapy_nlp)(psychotherapy_nlp_clean_alt)
+)
+
+#failure expected if data is not analysis ready: for example other ICD 10 codes present in wider dataset
+```
+
+```{r}
+iwalk(table_checks, ~{
+  if(!is.null(.x$error)) message(.y, " FAILED: ", .x$error$message)
+  else message(.y, ": OK")
+})
+```
+
+```{r}
+colSums(is.na(cohort_master_ed0))
+```
+
+
+**validate final cohort**
+```{r}
+rules_ed_cohort <- function(df) df %>% 
+  assert(not_na, date) %>% 
+  verify(all(is.na(date_of_death) | date_of_death> first_diag_date)) %>%
+  verify(all(is.na(first_appt_after_fed_ref ) | first_ed_ref_date<=first_appt_after_fed_ref))
+```
+
+```{r}
+safely(rules_ed_cohort)(cohort_master_ed0) #no inconsistencies found based on validation logic (diagnosis preceded any deaths; referrals came before appointments)
+```
+
+**validating nlp diagnosis**
+```{r}
+diagnosis_clean<- 
+  diagnosis_nlp %>% select(c(brc_id, icd10_code, icd10_label, document_date, sentence)) %>% 
+  filter(as.Date(document_date)>="2011-01-01", as.Date(document_date)<="2024-12-31") %>% 
+  mutate(patient_id_clean=brc_id %>%  str_trim() %>% str_to_lower()) %>% 
+  #filtering ED from the rest
+  filter(str_detect(as.character(icd10_code), regex("^F50", ignore_case = TRUE))) %>% mutate(icd10_code=factor(icd10_code)) %>% 
+  distinct(patient_id_clean, .keep_all=TRUE) %>% select(-c(brc_id, patient_id_clean, document_date))
+```
+
+
+```{r validation sample}
+set.seed(100)
+
+nlp_diag_validation <- diagnosis_clean %>% 
+  sample_n(385)
+
+#validating the randomly sampled 385 sentences for ED label 
+#incorrectly labeled cases out of 385 (PPV):
+#note reasons for incorrect labeling 
+
+#cases were sensitive data wasn't masked by NLP algorithm:
+```
+
+**validating  NLP medications**
+
+```{r}
+medication_clean<- 
+  medication_nlp %>% select(c(brc_id, drug_name, document_date, sentence)) %>% 
+  filter(as.Date(document_date)>="2011-01-01", as.Date(document_date)<="2024-12-31") %>% 
+  mutate(patient_id_clean=brc_id %>%  str_trim() %>% str_to_lower()) %>% 
+  distinct(patient_id_clean, .keep_all=TRUE) %>% select(-c(brc_id, patient_id_clean, document_date))
+```
+
+
+
+```{r validation sample}
+set.seed(200)
+
+nlp_med_validation <- medication_clean %>% 
+  sample_n(385)
+
+#validating the randomly sampled 385 sentences for medication label
+#incorrectly labelled cases out of 385 (PPV):
+#note multiple meds | is it good at flagging multiple meds (assigns one medication label for multiple meds)
+#ability to mask sensitive data: 
+```
+
+
+**validating  NLP-psychotherapy**
+
+```{r}
+psychotherapy_clean<- 
+  psychotherapy_nlp %>% select(c(brc_id, group_name, document_date, sentence)) %>% 
+  filter(as.Date(document_date)>="2011-01-01", as.Date(document_date)<="2024-12-31") %>% 
+  mutate(patient_id_clean=brc_id %>%  str_trim() %>% str_to_lower()) %>% 
+  distinct(patient_id_clean, .keep_all=TRUE) %>% select(-c(brc_id, patient_id_clean, document_date))
+```
+
+```{r eval=FALSE, include=FALSE}
+set.seed(300)
+
+nlp_psych_validation <- psychotherapy_clean %>% 
+  sample_n(385)
+
+#validating the randomly sampled 385 sentences for psychotherapy label (out of 360415 records in dataset)
+#incorrectly labeled cases out of 385 or % cases correctly classified:
+#note vague labels
+#masking failure rate:  
+```

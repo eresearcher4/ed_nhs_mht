@@ -1,0 +1,162 @@
+---
+title: "modeling"
+output: html_document
+---
+
+**Modeling Outcomes**
+
+**function for exponentiating raw regression output**
+
+```{r}
+tidy_model <- function(model, exponentiate=FALSE, conf.level=0.95) {
+  #LME models (nlme)
+  if (inherits(model, "lme")) {      ##
+  
+  #extract components
+  summary_obj <-  summary(model)
+  fixed_effects <- summary_obj$tTable
+  conf_intervals <-  intervals(model, level = conf.level)$fixed
+  
+  # create base dataframe
+  result <-  data.frame(
+    term = rownames(fixed_effects),
+    estimate = fixed_effects[, "Value"],
+    std.error=fixed_effects[, "Std.Error"],
+    statistic=fixed_effects[, "t-value"],
+    p.value=fixed_effects[, "p-value"],
+    conf.low=conf_intervals[, "lower"],
+    conf.high=conf_intervals[, "upper"]
+  )
+  
+  }                                  ##
+  # GLM models (logistic regression, linear regression, poisson regression)
+  if (inherits(model, "glm")) {
+    summary_obj <- summary(model)
+    coeffs <- summary_obj$coefficients
+    
+    stat_col <- if ("z value" %in% colnames(coeffs)) "z value" else "t value"
+    p_col <- if ("Pr(>|z|)" %in% colnames(coeffs)) "Pr(>|z|)" else "Pr(>|t|)"
+    
+    #Wald CI
+    z <- qnorm(1 - (1 - conf.level)/2)
+    
+    result <-  data.frame(
+    term = rownames(coeffs),
+    estimate = coeffs[, "Estimate"],
+    std.error= coeffs[, "Std. Error"],
+    statistic= coeffs[, stat_col],
+    p.value= coeffs[, p_col],
+    conf.low= coeffs[, "Estimate"] - z * coeffs[, "Std. Error"],
+    conf.high=coeffs[, "Estimate"] + z * coeffs[, "Std. Error"]
+  )
+  }
+  
+  #exponentiate if requested
+  if(exponentiate) {
+    result$estimate <- exp(result$estimate)
+    result$conf.low <- exp(result$conf.low)
+    result$conf.high <- exp(result$conf.high)
+  }
+  
+  rownames(result) <- NULL
+  return(result)
+  
+}
+```
+
+**function for model fitting and results tabulation**
+```{r}
+# ---- 1. fit_one: type is "log_linear", "rate" or "binary" ---------------
+fit_one <- function(data, rhs, outcome, type = "log_linear") {
+  rhs_txt <- paste(rhs, collapse = " + ")
+
+  model <- if (type == "rate") {
+    glm(as.formula(paste0(outcome, " ~ ", rhs_txt, " + offset(log(observation_years))")),
+        data = data, family = quasipoisson(link = "log"))
+  } else if (type == "binary") {
+    glm(as.formula(paste0(outcome, ' == "yes" ~ ', rhs_txt)),
+        data = data, family = binomial(link = "logit"))
+  } else {
+    glm(as.formula(paste0("log(", outcome, ") ~ ", rhs_txt)), data = data)
+  }
+
+  tidy_model(model, exponentiate = TRUE) %>%
+    mutate(n = round5(unname(colSums(model.matrix(model) != 0)[term])))
+}
+
+# ---- 2. Model list (unchanged) ------------------------------------------
+predictors <- c("ethnicity", "age_cat", "imd_quintile")
+
+multi <- list(
+  multi_ethnicity = list(rhs = c("ethnicity", "age_cat"),    adjust_gender = TRUE),
+  multi_imd       = list(rhs = c("imd_quintile", "age_cat"), adjust_gender = TRUE)
+)
+uni <- lapply(predictors, function(p) list(rhs = p, adjust_gender = FALSE))
+names(uni) <- paste0("uni_", predictors)
+
+specs    <- c(multi, uni)
+specs_cc <- specs[c("multi_ethnicity", paste0("uni_", predictors))]
+
+# ---- 3. run_specs: passes `type` through ---------------------------------
+run_specs <- function(data, specs, outcome, type, sex = "all") {
+  bind_rows(lapply(names(specs), function(m) {
+    s   <- specs[[m]]
+    rhs <- if (s$adjust_gender && sex == "all") c(s$rhs, "gender") else s$rhs
+    fit_one(data, rhs, outcome, type) %>% mutate(model = m, gender = sex)
+  }))
+}
+
+# ---- 4. run_cohort: passes `type` through (label now set in step 5) ------
+run_cohort <- function(data, cohort_label, specs, outcome, type) {
+  by_gender <- c(list(all = data), split(data, data$gender, drop = TRUE))
+  bind_rows(lapply(names(by_gender), function(g) {
+    run_specs(by_gender[[g]], specs, outcome, type, sex = g)
+  })) %>%
+    mutate(cohort = cohort_label)
+}
+
+# ---- 5. run_outcome: NEW `type` and `label` arguments --------------------
+run_outcome <- function(outcome, dat, type = "log_linear",
+                        label = gsub("_", " ", outcome)) {
+  dat_cc <- dat %>% mutate(ethnicity = na_if(ethnicity, "Not known"))
+
+  cohort_data <- list(
+    "all"     = dat,
+    "ED ref"  = filter(dat, source_strata == "ed_referral_team"),
+    "str/nlp" = filter(dat, source_strata == "str/nlp")
+  )
+
+  main <- bind_rows(lapply(names(cohort_data), function(cn) {
+    run_cohort(cohort_data[[cn]], cn, specs, outcome, type)
+  })) %>%
+    mutate(analysis = "main")
+
+  cc <- run_specs(dat_cc, specs_cc, outcome, type, sex = "all") %>%
+    mutate(analysis = "complete case", cohort = "all")
+
+  bind_rows(main, cc) %>%
+    mutate(outcome = label) %>%
+    relocate(analysis, cohort, gender, outcome, model)
+}
+
+# ---- 6. Run for each outcome ---------------------------------------------
+table_all <- bind_rows(
+  run_outcome("waiting_time",      analysis1_wait),
+  run_outcome("outpatient_days",   analysis1_outdays),
+  run_outcome("n_appts_to_fed_ref_disch", analysis1_apt,
+              type = "rate", label = "appointment rate"),
+  run_outcome("medication",        analysis1, type = "binary"),
+  run_outcome("psychotherapy",     analysis1, type = "binary"),
+  run_outcome("inpatient",     analysis1, type = "binary")
+)
+```
+
+
+```{r saving ouput table as csv}
+write_lines("All Regression results complete", here("output", "all_mod_tab.csv"))
+write.table(table_all, here("output", "tables", "all_mod_tab.csv"), sep=",", row.names = FALSE, append = TRUE)
+```
+
+
+
+

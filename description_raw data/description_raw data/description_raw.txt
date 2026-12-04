@@ -1,0 +1,142 @@
+**Raw Data specification**
+
+**Raw datasets imported from database**
+------------------------------------------------------------------------------------------------------------------------------
+# 1.amsreferral1 (referrals): service referral pathways---data structured at source (SAS) & unformatted
+#	**Columns** 
+#	  brc_id | unique patient ID 
+#	  referraldatetime | date patient was referred to service [yyyy-mm-dd]
+#	  referralaccepteddate | date patient accepted referral [yyyy-mm-dd]
+#	  referralreceiveddate | date patient received referral [yyyy-mm-dd]
+#	  dischargedatetime | date patient was discharged [yyyy-mm-dd]
+#	  dischargereason | [not used due to poor quality/not informative]
+#	  referralreason | [not used due to poor quality/not informative]
+#	  teamreferredto | crucial for filtering ED referral patients based on relevant codes
+---------------------------------------------------------------------------------------------------------------------------------
+# 2.patient_details (patients): demographic information about the patient---data structured at source and unformatted
+#	**Columns** 
+#	  brc_id | unique patient ID 
+#	  gender-value | sex of patient
+#	  date_of_birth | patients date of birth rounded to the month of birth for anonymity [yyyy-mm-01]
+#	  date_of_death | date patient became deceased [yyyy-mm-dd]
+#	  date_of_registration | date of patient registration [yyyy-mm-dd]
+#	  bt_18_65_flag | patients aged between 18 and 65 (true, false)
+#	  lt_18_flag | patients aged 18 and younger (true, false)
+#	  gt_65_flag | patients aged 65 and older (true, false)
+#	  ethnicity_value | patient's ethnicity (mixed, white, black, other, asian, unknown/missing)
+#	  age_range | 5-year age range
+#	  age_min | minimum age in 5-year range
+#	  age_max | maximum age in 5-year range
+---------------------------------------------------------------------------------------------------------------------------------
+# 3.deprivation (ses): socioeconomic deprivation quintile (1-5)---data structured at source and unformatted
+#	**Columns** 
+#	  brc_id | unique patient ID 
+#	  imd_quintile | index of multiple deprivation (IMD) [1=most deprived; 5=least deprived]
+#	  education_skills_and_training_domain | [1=most deprived/disadvantaged; 5=least deprived/disadvantaged]
+#	  health_deprivation_and_disability_domain | [1=most deprived; 5=least deprived]
+---------------------------------------------------------------------------------------------------------------------------------
+# 4.diagnosis: coded diagnosis recorded in structured EHR fields---data structured at source and unformatted
+#	**Columns** 
+#	  brc_id | unique patient ID
+#	  icd10_code | code for diagnosis: ICD-10
+#	  icd10_description | ICD-10 label description for diagnosis
+#	  icd11_code | ICD-11 code for diagnosis
+#	  diagnosis_start_date | diagnosis start date [yyyy-mm-dd]
+#	  diagnosis_end_date | diagnosis end date [yyyy-mm-dd]
+#	  entry_date | date diagnosis was entered into the EHR [yyyy-mm-dd]
+#	  coding_scheme | diagnostic coding scheme: ICD_10
+#	  removal_date | date diagnosis was removed from the EHR [yyyy-mm-dd]
+#	  removal_reason_code | code denoting reason for removal eg DIED [not useful due to poor quality/not informative]
+#	  removal_reason_description | [not useful due to poor quality/not informative/blanks]
+#	  struc_diag_duration_days | duration of diagnosis [not useful due to poor quality/not informative/blanks]
+------------------------------------------------------------------------------------------------------------------------------
+# 5.appointments3 (appointments): ---data structured at source (SAS) & unformatted
+#	**Columns** 
+#	  brc_id | unique patient ID 
+#	  appointment_date | date of service contact/appointment [yyyy-mm-dd]
+#	  appointment_status | indicates status of appointment [eg Booked]---did not include patients with cancelled appointments
+------------------------------------------------------------------------------------------------------------------------------
+# 6.inpatient1 (admissions): patient hospitalisations (inpatient admissions)---data structured at source (SAS) & unformatted
+#	**Columns** 
+#	  brc_id | unique patient ID 
+#	  admission_date | date of admisson [yyyy-mm-dd]
+#	  admission_source | [eg usual place of residence, NHS other hospital provider]
+#	  admisson_method | route to admisson [e.g planned, waiting list, emergency admission]
+#	  discharge_date | discharge date of patient [yyyy-mm-dd]
+#	  discharge_destination | where patient was discharged to [eg place of residence, other NHS provider] 
+#	  discharge_method | [eg patient discharged on clinical advice or with clinical consent, patient discharged him/herself] 
+#	  stay_duration | duration patient stayed on admission in days 
+------------------------------------------------------------------------------------------------------------------------------
+# 7.nlp_diagnosis1 (diagnosis_nlp): diagnosis extracted from clinical notes via NLP
+#	**Columns** 
+#	  pbl_sentence_id/sentence_id | unique identifier for sentence from which an NLP-derived mention was extracted 
+#	  brc_id | unique patient ID
+#	  document_id | unique identifier for the document from which an NLP-derived mention was extracted
+#	  document_date | creation date for the document from which an NLP derived mention was extracted [yyyy-mm-dd]
+#	  trust_id | unique identifier of NHS trust
+#	  hco_name | name of NHS trust
+#	  sentence | de-identified sentence from which the extraction came
+#	  concept_1 |  (fundamental category/idea underpining unstructured text to be processed or mapped to a vocabulary ///true meaning of a word, phrase or sentence)
+#	  extraction_1 |  diagnosis/label extracted from the source sentence/document by NLP model
+#         start_1 | start position of the extraction within the sentence
+#         end_1 | end position of the extraction within the sentence 
+#         icd10_code | ICD-10 code for diagnosis extraction [eg F50x eating disorder]
+#         icd10_label | ICD-10 label description or diagnosis extraction 
+#         icd10_extraction_clean | processed version of extraction_1
+#         diagnosis_status | NLP-derived classification of diagnosis extraction based on temporal context of source sentence [eg *has=individual currently has the diagnosis]         
+#         diagnosis_experiencer | NLP-derived classification of diagnosis extraction based on who is recieving the diagnosis [eg *patient=diagnosis refers to the patient]
+------------------------------------------------------------------------------------------------------------------------------
+# 8.nlp_medication3 (medication_nlp): medication extracted from clinical notes via NLP
+#	**Columns** 
+#	  brc_id | unique patient ID
+#	  document_id | unique identifier for the document from which an NLP-derived mention was extracted
+#	  document_date | creation date for the document from which an NLP derived mention was extracted [yyyy-mm-dd]
+#	  hco_name | name of NHS trust
+#	  pbl_sentence_id/sentence_id | unique identifier for sentence from which an NLP-derived mention was extracted 
+#	  sentence | de-identified sentence from which the extraction came	 
+#	  trust_id | unique identifier of NHS trust
+#	  extraction_id_1 | unique identifier of an individual NLP-derived medication extraction
+#	  extraction_id_2 | not applicable
+#	  concept_1 |  (fundamental category/idea underpining unstructured text to be processed or mapped to a vocabulary ///true meaning of a word, phrase or sentence)
+#	  extraction_1 | medication/label extracted from the source sentence/document by NLP model
+#         start_1 | start position of the extraction within the sentence
+#         end_1 | end position of the extraction within the sentence 
+#         drug_name | name of drug (eg olanzapine) 
+#         rxnorm_drug_id | RxNorm ID for medication/drug extraction 
+#         rxnorm_brand_id | RxNorm ID for medication brand extraction
+#         rxnorm_extension_drug_id | not applicable
+#         rxnorm_extension_brand_id | not applicable
+#         brand_name | medication brand name extraction, if available (eg zyprexa) 
+#         dmd_drug_id | Dictionary of Medicines & Devices ID for medication extraction 
+#         dmd_brand_id | Dictionary of Medicines & Devices ID for medication brand extraction 
+#         dosage_amount | not applicable
+#         dosage_unit | not applicable
+#         medication_status | NLP-derived classification of medication extraction based on temporal context of source sentence [eg *is on=individual currently on the medication]     
+#         start_2 | not applicable
+#         end_2 | not applicable    
+#         concept_2 | not applicable
+#         extraction_2 | not applicable
+------------------------------------------------------------------------------------------------------------------------------
+# 9.nlp_psychotherapy (psychotherapy_nlp): medication extracted from clinical notes via NLP
+#	**Columns** 
+#	  brc_id | unique patient ID
+#         extraction_id | unique identifier of an individual NLP-derived extraction
+#	  pbl_sentence_id/sentence_id | unique identifier for sentence from which an NLP-derived mention was extracted 
+#	  document_id | unique identifier for the document from which an NLP-derived mention was extracted
+#	  document_date | creation date for the document from which an NLP derived mention was extracted [yyyy-mm-dd]
+#	  region_id | not applicable
+#	  sentence | de-identified sentence from which the extraction came	 
+#	  extraction_1 | psychotherapy/label extracted from the source sentence/document by NLP model
+#         start_1 | start position of the extraction within the sentence
+#         end_1 | end position of the extraction within the sentence 
+#         group_name | therapy subtype [eg family therapy]
+#         psychotherapy_status | NLP-derived classification of psychotherapy extraction based on temporal context of source sentence [eg *is receiving=patient is receiving psychotherapy at time of note creation]     
+#	  version | not applicable
+
+NB folder contains sql scripts fro extracting raw data from database and look up table for reidentifying relevant patients. 
+
+
+
+
+
+

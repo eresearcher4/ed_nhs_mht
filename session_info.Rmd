@@ -1,0 +1,13 @@
+---
+title: "session_info"
+author: "EMN"
+date: "28/04/2026"
+output: html_document
+---
+
+```{r}
+sink(here("session_info.txt"))
+print(sessionInfo())
+sink()
+```
+
