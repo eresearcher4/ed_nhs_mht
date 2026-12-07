@@ -1,0 +1,10 @@
+# Generated outputs
+output/
+
+# R session files
+.Rhistory
+.RData
+.Rproj.user/
+
+# Optional
+*.log

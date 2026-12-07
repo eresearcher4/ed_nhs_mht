@@ -1,61 +1,37 @@
 
----------------for export------------------------------
---appointments exported by 27 November 2025 (ignore)
---select * FROM awp.appointments a limit 10
-with patient_summary as (
-	select 
-		brc_id,
-		count(distinct appointment_date) as appointment_count 
-	from awp.appointments
-	group by brc_id 
-),
-patient_dates as (
-SELECT distinct on (a.brc_id)
-	a.*, 
-	MIN(a.appointment_date) over (partition by a.brc_id) as first_appointment_date,
-	MAX(a.appointment_date) over (partition by a.brc_id) as last_appointment_date,
-	--round((last_appointment_date - first_appointment_date))::numeric /365, 2) as observation_years,
-ps.appointment_count,
-(ps.appointment_count > 1) as multiple_appointments
-FROM awp.appointments a
-join patient_summary ps on a.brc_id = ps.brc_id)
---order by a.brc_id, a.appointment_date asc 
-select 
-*,
-round((last_appointment_date - first_appointment_date)/365.25, 2) as observation_years
-from patient_dates
+---------------for export from PostgreSQL database------------------------------
 
---appointments table (LATEST: exported by 15/10/2026
+--appointments table (exported by 15/10/2026)
 select brc_id, appointment_date, appointment_status from awp.appointments a WHERE appointment_status IN ('Booked','NBAppCl','NBOutHours','Resch') AND (appointment_date >= '2011-01-01' AND appointment_date <= '2024-12-31')
 
---patient details exported by 10 October 2025
+--patient details (exported by 10 October 2025)
 SELECT * FROM awp.patient_details
---removed columns:match_exists_in_biobank, marital_status_value, nationalcode, region_id, opc_match
+--columns removed: match_exists_in_biobank, marital_status_value, nationalcode, region_id, opc_match
 
----referrals exported by 15 July 2026
+---referrals (exported by 15 July 2026)
 SELECT brc_id, referraldatetime, referralaccepteddate, referralreceiveddate, dischargedatetime, dischargereason, referralreason, teamreferredto FROM awp.amsreferral
 
----inpatients exported by 10 October 2025
+---inpatients exported by (10 October 2025)
 SELECT * FROM awp.inpatient
 --removed columns: admission_source_code, admission_method_code, discharge_destination_code, discharge_method_code
 
----diagnosis (structured EHR) exported by 10 October 2025
+---diagnosis (structured EHR) (exported by 10 October 2025)
 SELECT * FROM awp.diagnosis
 
---deprivation exported by 10 October 2025
+--deprivation (exported by 10 October 2025)
 SELECT * FROM awp.deprivation
 --measurement = Quintile 
 --removed columns: datecode, income_deprivation_domain, employment_deprivation_domain, crime_domain, barriers_to_houses_and_services_domain, living_environment_deprivation_domain, income_deprivation_affecting children_index, income_deprivation_affecting_older_people_index
 
---diagnosis (NLP) exported by 20 November 2025
+--diagnosis (NLP) (exported by 20 November 2025)
 SELECT * FROM awp.nlp_diagnosis_v2 where (document_date >= '2010-01-01' AND document_date <= '2025-01-01')
---remove nulls for labels and extractions, diagnostic status=has,experiencer=patient 
+--remove nulls for labels and extractions, diagnostic status=has, experiencer=patient 
 
 --medication (NLP) exported by 26 March 2026
 SELECT distinct on (brc_id, document_date) * FROM awp.nlp_medication_v2 WHERE (document_date >= '2010-01-01') AND nlp_medication_v2.drug_name IN ('amitriptyline', 'amitriptyline hydrochloride', 'amobarbital', 'amoxapine', 'amperozide', 'amphetamine', 'aripiprazole', 'aripiprazole lauroxil', 'atomoxetine', 'atomoxetine hydrochlooride', 'methylphenidate', 'methylphenidate hydrochloride', 'bromazepam', 'bupropion', 'bupropion hydrochloride', 'buspirone', 'buspirone hydrochloride', 'butobarbital', 'chlorazepam', 'chlordiazepam', 'chlordiazepoxide', 'chlordiazepoxide hydrochloride', 'chlorpromazine', 
 'chlorpromazine hydrochloride', 'fluvoxamine','fluvoxamine maleate', 'clonazepam', 'carbamazepine', 'delorazepam', 'desipramine', 'desipramine hydrochloride', 'diazepam', 'droperidol', 'duloxetine', 'duloxetine hydrochloride', 'fluoxetine', 'haloperidol', 'lithium', 'lorazepam', 'mirtazapine', 'nortriptyline', 'olanzapine', 'quetiapine', 'risperidone', 
 'sertraline', 'melatonin', 'sodium valproate', 'valproate', 'zopiclone', 'zolpidem','zolpidem tartrate', 'zuclopenthixol', 'risedronate', 'risedronic acid', 'risedronate sodium', 'alendronic acid', 'alendronate', 'ibandronic acid', 'ibandronate', 'ibandronate sodium', 'zoledronic acid', 'estradiol', 'norethisterone', 'norethisterone acetate', 
-'norethisterone ethanate', 'progesterone', 'multivitamin preparation', 'vitamin b complex', 'vitamin a', 'vitamin b12', 'vitamin b6', 'thiamine', 'thiamine hydrochloride', 'riboflavin', 'riboflavin 5’-phosphate', 'vitamin d', 'vitamin d3', 'vitamin e', 'vitamin k', 'vitamin k1', 'menadiol', 'phytomenadione', 
+'norethisterone ethanate', 'progesterone', 'multivitamin preparation', 'vitamin b complex', 'vitamin a', 'vitamin b12', 'vitamin b6', 'thiamine', 'thiamine hydrochloride', 'riboflavin', 'riboflavin 5 -phosphate', 'vitamin d', 'vitamin d3', 'vitamin e', 'vitamin k', 'vitamin k1', 'menadiol', 'phytomenadione', 
 'menadiol sodium phosphate', 'colecalciferol', 'cholecalciferol', 'alfacalcidol',  'tocopherol', 'alpha tocopherol', 'ergocalciferol', 'hydroxocobalamin', 'cyanocobalamin', 'nicotinamide', 'ascorbic acid', 'folic acid', 'pyridoxine', 'pyridoxine hydrochloride', 'lisdexamfetamine', 'lisdexamfetamine mesylate', 
 'citalopram', 'citalopram hydrobromide', 'escitalopram', 'venlafaxine', 'venlafaxine hydrochloride', 'clomipramine', 'clomipramine hydrochloride', 'naltrexone', 'naltrexone hydrochloride', 'calcium', 'phosphate', 'magnesium', 'potassium', 'iron succinyl milk protein complex', 'soybean preparation', 'soy protein isolate') AND nlp_medication_v2.medication_status IN ('is on')
 
