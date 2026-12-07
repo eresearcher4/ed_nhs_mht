@@ -116,7 +116,7 @@ write.table(b, here("output", "tables", "ed_ref_stats.csv"), sep=",", row.names 
 ```
 
 
-```{r}
+```{r structured ED patients}
 cont_table1b <- cohort_master_ed0 %>% filter(cohort2==1&cohort1==0&ed_label_nlp!="ED")%>% 
     
   summarise(across(where(is.numeric), ~paste0(
@@ -158,7 +158,7 @@ write_lines("ED structured descriptives", here("output", "tables", "ed_str_stats
 write.table(d, here("output", "tables", "ed_str_stats.csv"), sep=",", row.names = FALSE, append = TRUE)
 ```
 
-```{r}
+```{r NLP ED patients}
 cont_table1c <- cohort_master_ed0 %>% filter(ed_label_nlp=="ED"&cohort2==0&cohort1==0)%>% 
     
   summarise(across(where(is.numeric), ~paste0(
@@ -200,6 +200,7 @@ write_lines("ED NLP descriptives", here("output", "tables", "nlp_ed_stats.csv"))
 write.table(c, here("output", "tables", "nlp_ed_stats.csv"), sep=",", row.names = FALSE, append = TRUE)
 ```
 
+**Plot showing breakdown of cases per year within study period**
 
 ```{r}
 cohort_master_ed_var <- cohort_master%>% 
@@ -207,7 +208,7 @@ mutate(source_strata1=factor(case_when(cohort1==1 ~ "ed_referral_team", cohort2=
 cohort_master_ed_var <- droplevels(subset(cohort_master_ed_var, source_strata1 !="none"))
 ```
 
-```{r}
+```{r table of cases by year}
 
 yearly_prop1 <- cohort_master_ed_var %>%
   mutate(year=year(date)) %>% 
@@ -221,7 +222,7 @@ yearly_prop1 <- cohort_master_ed_var %>%
 ```
 
 
-```{r}
+```{r visualisation of cases by year}
 s <- ggplot(yearly_prop1, aes(x=year, y=n_cases, colour=source_strata1, group=source_strata1)) +
   geom_line(linewidth=1.2) +
   geom_point(size=3)+
