@@ -64,7 +64,7 @@ tidy_model <- function(model, exponentiate=FALSE, conf.level=0.95) {
 }
 ```
 
-**function for model fitting and results tabulation**
+**function for model fitting and results tabulation | flexible to accomodate cohort with/excluding nlp ED diagnosis patients**
 ```{r}
 # ---- 1. fit_one: type is "log_linear", "rate" or "binary" ---------------
 fit_one <- function(data, rhs, outcome, type = "log_linear") {
@@ -120,11 +120,14 @@ run_outcome <- function(outcome, dat, type = "log_linear",
                         label = gsub("_", " ", outcome)) {
   dat_cc <- dat %>% mutate(ethnicity = na_if(ethnicity, "Not known"))
 
-  cohort_data <- list(
-    "all"     = dat,
-    "ED ref"  = filter(dat, source_strata == "ed_referral_team"),
-    "str/nlp" = filter(dat, source_strata == "str/nlp")
-  )
+  cohort_data <- c(
+    list(
+    "all" = dat),
+    setNames(
+      lapply(setdiff(unique(dat$source_strata), NA), function(x){
+        filter(dat, source_strata==x)
+  }),
+  unique(dat$source_strata)))
 
   main <- bind_rows(lapply(names(cohort_data), function(cn) {
     run_cohort(cohort_data[[cn]], cn, specs, outcome, type)
@@ -139,18 +142,20 @@ run_outcome <- function(outcome, dat, type = "log_linear",
     relocate(analysis, cohort, gender, outcome, model)
 }
 
-# ---- 6. Run for each outcome ---------------------------------------------
-table_all <- bind_rows(
-  run_outcome("waiting_time",      analysis1_wait),
-  run_outcome("outpatient_days",   analysis1_outdays),
-  run_outcome("n_appts_to_fed_ref_disch", analysis1_apt,
-              type = "rate", label = "appointment rate"),
-  run_outcome("medication",        analysis1, type = "binary"),
-  run_outcome("psychotherapy",     analysis1, type = "binary"),
-  run_outcome("inpatient",     analysis1, type = "binary")
-)
 ```
 
+```{r}
+# ---- 6. Run for each outcome ---------------------------------------------
+table_all <- bind_rows(
+  run_outcome("waiting_time",      analysis1_wait_no_nlp),
+  run_outcome("outpatient_days",   analysis1_outdays_no_nlp),
+  run_outcome("n_appts_to_fed_ref_disch", analysis1_apt_no_nlp,
+              type = "rate", label = "appointment rate"),
+  run_outcome("medication",        analysis1_no_nlp, type = "binary"),
+  run_outcome("psychotherapy",     analysis1_no_nlp, type = "binary"),
+  run_outcome("inpatient",     analysis1_no_nlp, type = "binary")
+)
+```
 
 ```{r saving ouput table as csv}
 write_lines("All Regression results complete", here("output", "all_mod_tab.csv"))

@@ -2,13 +2,13 @@
 
 **Master dataset**
 cohort_master_ed0: dataset (final) reflects individuals with ED referral/diagnosis between Jan 1 2011- Dec 31 2024
-codes found in notebook: cleaningED_alt.Rmd 
+codes found in notebook: cleaning_ed_all.Rmd 
 ------------------------------------------------------------------------------------------------------------------------------
 
 		column name	|		description			| source/derived from	
 ------------------------------------------------------------------------------------------------------------------------
 #	first_ref_date | first ever date patient was referred to service yyyy-mm-dd | referrals
-#	first_ed_ref_date | first date patient was referred to ED team (ie teamreferredto = '41333SPEDF', 'SSSSPEDC'); yyyy-mm-dd | referrals
+#	first_ed_ref_date | first date patient was referred to ED team (ie teamreferredto = '41333SPEDF', 'SSSSPEDC'); categorical | referrals
 #	referral_count | count of referrals from first referral date to disharge date for that referral; integer | referrals
 #	ed_referral_count | count of ED referrals from first referral date to disharge date for that referral; integer | referrals
 #	fref_disch_date | date patient was discharged following first referral yyyy-mm-dd | referrals
@@ -40,6 +40,49 @@ codes found in notebook: cleaningED_alt.Rmd
 #	cohort2 | flag for patients from structured diagnosis source; 1 or 0; categorical | diagnosis
 #	cohort3 | flag for patients from structured/NLP diagnosis source; 1 or 0; categorical | diagnosis, diagnosis_nlp
 #	source_strata | flag for main cohort subgroups to be analysed; 'ed_referral_team', 'str/nlp' only; categorical | patient, ses, diagnosis, treatments, referrals, appointments, admissions
+#	age | age of patients at first ED diagnosis/referral (date of first diagnosis/referral - date of birth); integer | patients, referral, diagnosis
+#	age_cat | age group of patient; 'under-17', '17-24', '25-39', '40-64', '65+'; categorical  | patients, referral, diagnosis
+#	waiting_time | interval in days from first ED referral to first ED appointment (after referral); integer | referrals, appointments
+#	outpatient_days | length of episode in days between first ED appointment (after first ED referral) and discharge; integer | referrals, appointments
+#	observation_years | interval in years (for patients with length of episode at least 1 year) between first ED appointment (after first ED referral) and discharge; integer | referrals, appointments
+#	appointment_rate | n_appts_to_fed_ref_disch/observation_years; numeric | referrals, appointments
+
+
+**Master dataset**
+cohort_master_noed0: dataset (final) reflects individuals with ED referral/diagnosis (excluding nlp ED diagnosis) between Jan 1 2011- Dec 31 2024
+codes found in notebook: cleaning_ed_no_nlp.Rmd 
+------------------------------------------------------------------------------------------------------------------------------
+
+		column name	|		description			| source/derived from	
+------------------------------------------------------------------------------------------------------------------------
+#	first_ref_date | first ever date patient was referred to service yyyy-mm-dd | referrals
+#	first_ed_ref_date | first date patient was referred to ED team (ie teamreferredto = '41333SPEDF', 'SSSSPEDC'); categorical | referrals
+#	referral_count | count of referrals from first referral date to disharge date for that referral; integer | referrals
+#	ed_referral_count | count of ED referrals from first referral date to disharge date for that referral; integer | referrals
+#	fref_disch_date | date patient was discharged following first referral yyyy-mm-dd | referrals
+#	first_appt_after_fed_ref | first appointment after first ED referral yyyy-mm-dd | appointments, referrals
+#	n_appts_to_fref_disch | number of appointments from first referral to discharge; integer | appointments, referrals
+#	n_appts_to_fed_ref_disch | number of appointments from first ED referral to discharge; integer |appointments, referrals
+#	first_diag_date | first diagnosis date for patient from structured or NLP source yyyy-mm-dd | diagnosis
+#	icd10_code | names of diseases according to ICD 10 codes; ICD F50x for eating disorders (ED subtypes collapsed to 3: Anorexia nervosa, Bulimia Nervosa, Other eating disorders); categorical | diagnosis
+#	inpatient | flag (yes/no) for patient admitted/hospitalised as inpatients; categorical | admissions 
+#	length_of stay | duration in days from first admission date for discharge date yyyy-mm-dd | admissions
+#	first_admission_date | date of admission as inpatient  into AWP; yyyy-mm-dd | admissions
+#	n_adm | number of admissions from first ED referral to discharge; integer | admissions, referral-appointment
+#	drug_name | name of medication administered to/recieved by to (ED) patient; categorical | medication_nlp
+#	medication | flag (yes/no) for patients who recieved medication; categorical | medication_nlp
+#	psychotherapy | flag (yes/no) for patients who recieved psychotherapy; categorical | psychotherapy_nlp
+#	any_treatment | flag (yes/no) for patients who recieved medication or psychotherapy; categorical | psychotherapy_nlp, medication_nlp
+#	both_treatment | flag (yes/no) for patients who recieved both medication and psychotherapy; categorical | psychotherapy, medication_nlp
+#	tx_strata | flag for source of treatment; 'medication', 'no', 'psychotherapy'; categorical | psychotherapy, medication
+#	ethnicity | ethnicity of patients; 'White', 'Mixed', 'Asian', 'Other', 'Black', 'Not known'; categorical | patients
+#	gender | sex of patient; 'Female', 'Male', 'Not known'; numeric | patients
+#	imd_quintile | index of multiple deprivation quintile (measure of socioeconomic status); 1 (most deprived),2,3,4,5(least deprived); categorical | ses
+#	death_of_death | date patient died yyyy-mm-dd (used for validity checks) | patients
+#	date | used to derive age of patient yyyy-mm-dd | patients (date of registration), referral (first ED referral), diagnosis-diagnosis_nlp (first ED diagnosis)
+#	cohort1 | flag for patients from ED referral source; 1 or 0; categorical | referral
+#	cohort2 | flag for patients from structured diagnosis source; 1 or 0; categorical | diagnosis
+#	source_strata | flag for main cohort subgroups to be analysed; 'ed_referral_team', 'str'; categorical | patient, ses, diagnosis, treatments, referrals, appointments, admissions
 #	age | age of patients at first ED diagnosis/referral (date of first diagnosis/referral - date of birth); integer | patients, referral, diagnosis
 #	age_cat | age group of patient; 'under-17', '17-24', '25-39', '40-64', '65+'; categorical  | patients, referral, diagnosis
 #	waiting_time | interval in days from first ED referral to first ED appointment (after referral); integer | referrals, appointments

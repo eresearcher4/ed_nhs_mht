@@ -8,8 +8,8 @@ output: html_document
 ```{r}
 # ---- 1. Prepare the data: main analysis, multivariable only, no intercepts ----
 measure_lab <- c(
-  "waiting time"     = "Waiting time (days)\n(mean ratio)",
-  "outpatient days"  = "Length of care\nepisode (days)\n(mean ratio)",
+  "waiting time"     = "Waiting time\n(mean ratio)",
+  "outpatient days"  = "Length of care\nepisode\n(mean ratio)",
   "appointment rate" = "Appointments/year\n(rate ratio)",
   "medication"       = "Prescribed any\nmedication\n(odds ratio)",
   "psychotherapy"    = "Received any\npsychotherapy\n(odds ratio)",
@@ -33,7 +33,7 @@ plot_data <- table_all %>%
 
 # ---- 2. Colours (names must match the values in your data) --------------------
 pal <- c("all"     = "black",
-         "ED ref"  = "#005EB8", "str/nlp" = "#D5281B",   # used when colouring by cohort
+         "ed_referral_team"  = "#005EB8", "str/nlp" = "#D5281B", "str" = "#D5281B",   # used when colouring by cohort,
          "Male"    = "#005EB8", "Female"  = "#D5281B")   # used when colouring by gender
 
 # ---- 3. One function draws any forest plot ------------------------------------
@@ -44,7 +44,23 @@ forest_plot <- function(data, model_name, colour_by = c("cohort", "gender")) {
   # vary one thing at a time: fix the other at "all"
   d <- if (colour_by == "cohort") filter(d, gender == "all") else filter(d, cohort == "all")
   # keep terms in model order, first term at the top
-  d <- d %>% mutate(term = fct_rev(factor(term, levels = unique(term))))
+  d <- d %>% mutate(term=case_when(
+      term == "Ethnicity: Minority" ~
+              "Ethnicity (ref=White): Minority",
+    
+      term == "Age: under-17" ~
+              "Age (ref=17-24): under-17",
+    
+      term == "IMD quintile: 2" ~
+              "IMD quintile (ref=1): 2",
+     
+      term == "Gender: Male" ~
+              "Gender (ref=Female): Male",
+   
+    TRUE ~ term
+  ),
+    
+    term = fct_rev(factor(term, levels = unique(term))))
 
   ggplot(d, aes(x = estimate, y = term, colour = .data[[colour_by]])) +
     geom_vline(xintercept = 1, linetype = "dashed") +
@@ -61,15 +77,14 @@ forest_plot <- function(data, model_name, colour_by = c("cohort", "gender")) {
 
 ```
 
+
 ```{r}
-# ---- 4. Draw the four plots ---------------------------------------------------
+# ---- 4. Draw the four plots (if any of the plots has str cohort then nlp ED diagnosis was excluded from dataset---------------------------------------------------
 q1 <- forest_plot(plot_data, "multi_ethnicity", "cohort")
 q2 <- forest_plot(plot_data, "multi_ethnicity", "gender")
 q3 <- forest_plot(plot_data, "multi_imd",       "cohort")
 q4 <- forest_plot(plot_data, "multi_imd",       "gender")
-```
 
-```{r}
 plot <- list(
   q1=q1,
   q2=q2,
@@ -118,15 +133,39 @@ forest_grid <- function(data, cohort_name="all") {
       model = if_else(model=="multi_ethnicity", "Ethnicity model",
                        if_else(model== "multi_imd",  "IMD model",
                         "Univariable models")),
-      model=factor(model, levels = c("Univariable models", "Ethnicity model", "IMD model"))#,
-      #gender = factor(gender, levels = c("all", "Male", "Female")) %>% 
+      model=factor(model, levels = c("Univariable models", "Ethnicity model", "IMD model")) 
     )
  
+  
+  d <- d %>% mutate(term=case_when(
+      term == "Ethnicity: Minority" ~
+              "Ethnicity (ref=White): Minority",
+    
+      term == "Age: under-17" ~
+              "Age (ref=17-24): under-17",
+    
+      term == "IMD quintile: 2" ~
+              "IMD quintile (ref=1): 2",
+     
+    TRUE ~ term
+  ))
+  
   # keep terms in model order, first term at the top
   lv <- unique(d$term)
-  grp <- sub(": .*", "", lv)
+  
+  grp <- case_when(
+    grepl("^Ethnicity", lv) ~ "Ethnicity",
+    grepl("^IMD quintile", lv) ~ "IMD quintile",
+    grepl("^Age", lv) ~ "Age",
+    TRUE ~ lv
+  )
+  
+  
   lv <- lv[order(match(grp, c("Ethnicity", "IMD quintile", "Age")))]
-  d <- d %>% mutate(term = factor(term, levels = rev(lv)))
+  
+  d <- d %>% 
+    mutate(term = factor(term, levels = rev(lv)))
+  #term = factor(term, levels = rev(lv)))
 
   ggplot(d, aes(x = estimate, y = term, colour = gender)) +
     geom_vline(xintercept = 1, linetype = "dashed") +
@@ -181,7 +220,11 @@ plot_data_cc <- table_all %>%
 
 # ---- 3. Plot ------------------------------------------------------------------
 forest_plot_cc <- function(data) {
-  d <- data %>% mutate(term = fct_rev(factor(term, levels = unique(term))))
+  d <- data %>% mutate(term=case_when(
+      term == "Ethnicity: Minority" ~
+              "Ethnicity (ref=White): Minority",
+              TRUE ~ term),
+    term = fct_rev(factor(term, levels = unique(term))))
 
   ggplot(d, aes(x = estimate, y = term, colour = analysis)) +
     geom_vline(xintercept = 1, linetype = "dashed") +

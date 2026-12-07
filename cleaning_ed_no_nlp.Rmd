@@ -1,0 +1,389 @@
+---
+title: "Data Cleaning and Preparation"
+author: "EMN"
+date: "07/12/2026"
+output: html_document
+---
+
+```{r}
+Sys.setenv(TZ='UTC')
+```
+
+```{r include=FALSE}
+library(MASS)
+library(broom)
+library(tidyverse)
+library(assertr)
+library(dplyr)
+library(janitor)
+library(ggplot2)
+library(ggridges)
+library(purrr)
+library(lubridate)
+library(zoo)
+library(here)
+library(data.table)
+library(GGally)
+library(mice)
+library(nlme)
+library(ggvenn)
+```
+
+**Loading and viewing datasets**
+```{r}
+#....structured datasets....#
+patients <- read.csv(here("data_raw/patient_details.csv"))
+#referrals <- read.csv(here("data_raw/amsreferral1.csv")) loaded previously and incorporated in downstream data saved as RDS file (ref_appt) in project folder
+#admissions <- read.csv(here("data_raw/inpatient1.csv"))  loaded previously and incorporated in downstream data saved as RDS file (admission_clean_alt) in project folder
+ses <- read.csv(here("data_raw/deprivation.csv"))
+diagnosis <- read.csv(here("data_raw/diagnosis.csv"))
+#appointments <- read.csv(here("data_raw/appointments3.csv")) loaded previously and incorporated in downstream data saved as RDS file (appointment_clean_alt) in project folder
+#.....NLP datasets.....#
+medication_nlp <- read.csv(here("data_raw/nlp_medication3.csv"))
+psychotherapy_nlp <- read.csv(here("data_raw/nlp_psychotherapy.csv"))
+```
+
+```{r function to round small cell counts to nearest 5 to minimise secondary disclosure}
+round5 <- function(x) round(x / 5) * 5
+```
+
+```{r cleaning patients table}
+patient_clean_alt <-  patients %>%
+  rename(gender=gender_value, ethnicity=ethnicity_value) %>% 
+  mutate(across(c(gender, ethnicity, bt_18_65_flag, lt_18_flag, gt_65_flag, age_range), as_factor)) %>% 
+  mutate(across(c(date_of_birth, date_of_death, date_of_registration), as_date)) %>% 
+  #ensuring patients who died before study period are excluded later
+  mutate(status=factor(if_else(!is.na(date_of_death) & date_of_death<as.Date("2011-01-01"), "died", "alive"), levels = c("alive", "died"))) %>% 
+  mutate(patient_id_clean=brc_id %>% str_trim() %>% str_to_lower()) %>% 
+  select(-c(brc_id, bt_18_65_flag:gt_65_flag, age_range:age_max)) %>% 
+  relocate(patient_id_clean)
+```
+
+```{r cleaning deprivation table}
+ses_clean_alt <- ses %>% 
+  mutate(across(c(imd_quintile, education_skills_and_training_domain, health_deprivation_and_disability_domain), as_factor)) %>% 
+  mutate(patient_id_clean=brc_id %>%  str_trim() %>% str_to_lower()) %>% 
+  select(-c(brc_id, education_skills_and_training_domain, health_deprivation_and_disability_domain)) %>% relocate(patient_id_clean) 
+```
+
+```{r creating master patient table}
+patient_demographics_alt <-   patient_clean_alt %>%  inner_join(ses_clean_alt, by = "patient_id_clean") 
+master1 <- patient_demographics_alt %>% filter(status=="alive")#excluding patients who died before study period
+```
+
+```{r eval=FALSE, include=FALSE}
+#created table referral_clean_alt including referrals and discharges for eating disorder patients 
+#takes too long to run so ran once (set to do not run code) and linked to appointment clean_alt in chunk below
+base <- 
+  referrals %>% 
+  mutate(across(c(referraldatetime, referralreceiveddate, referralaccepteddate,dischargedatetime), as_date)) %>%
+  #within study period
+  filter(as.Date(referraldatetime)>="2011-01-01", as.Date(referraldatetime)<="2024-12-31") %>%  
+  mutate(across(c(dischargereason, referralreason), as_factor)) %>% 
+  #ensuring blanks are flagged as NA
+  mutate(across(c(referralreason, dischargereason),~as.factor(na_if(str_trim(as.character(.)), "")))) %>%
+  mutate(patient_id_clean=brc_id %>%  str_trim() %>% str_to_lower()) %>%
+  #add referral_flag
+  mutate(table_ref= as.factor("referral")) %>% 
+  #flagging ED referrals
+  mutate(ed_ref=factor(case_when(teamreferredto %in% c('41333SPEDF', 'SSSSPEDC')~ "ED", TRUE ~ "non_ED"))) %>% 
+  #removing irrelevant columns
+  select(-c(brc_id, referralaccepteddate, referralreceiveddate, referralreason, dischargereason))
+ 
+  agg_all <- base %>% 
+     summarise(
+         first_ref_date = min(referraldatetime, na.rm =TRUE), 
+         referral_count=n(),
+         .by=patient_id_clean)
+  
+  agg_ed <- base %>% 
+      filter(ed_ref=="ED") %>% 
+      summarise(
+        first_edref_date = min(referraldatetime, na.rm=TRUE),
+        ed_referral_count=n(),
+        .by=patient_id_clean)
+    
+    latest <- base %>% 
+      slice_max(referraldatetime, n=1, by=patient_id_clean, with_ties=FALSE)
+    
+    referral_clean_alt <- latest %>% 
+      left_join(agg_all, by="patient_id_clean") %>% 
+      left_join(agg_ed, by="patient_id_clean") %>%         
+      mutate(ed_referral_count=coalesce(ed_referral_count, 0L)) %>% 
+      relocate(patient_id_clean)
+    
+referral_clean_alt <-  referral_clean_alt %>% mutate(fref_disch_date=if_else(!is.na(first_ref_date), dischargedatetime, as.Date(NA)), #discharge date only where first referral exists
+                    fed_ref_disch_date=if_else(!is.na(first_edref_date), dischargedatetime, as.Date(NA))) #discharge date only where first ed referral exists
+```
+
+```{r eval=FALSE, include=FALSE}
+#Linked referrals to appointment to derive appointments associated with eating disorder referrals
+#saved output as rds file (see chunk below); no need to run code chunk again
+ref <- as.data.table(referral_clean_alt)
+appt <- as.data.table(appointment_clean_alt)[, .(patient_id_clean, appointment_date)]
+m <- merge(
+  appt,
+  ref[, .(patient_id_clean, first_edref_date, fref_disch_date, fed_ref_disch_date)],
+  by = "patient_id_clean"
+)
+# keep appointments on/after ED referral 
+m <- m[appointment_date >= first_edref_date]
+cnt <- m[, .(
+  first_appt_after_fed_ref = min(appointment_date),
+  n_appts_to_fref_disch = sum(appointment_date<=fref_disch_date),
+  n_appts_to_fed_ref_disch = sum(appointment_date<=fed_ref_disch_date)
+), by = patient_id_clean]
+
+ref_appt <- merge(ref, cnt, by ="patient_id_clean", all.x = TRUE)
+```
+
+```{r run this}
+#saveRDS(ref_appt, "ref_appt.rds")
+ref_appt <- readRDS("ref_appt.rds") #linked referrals-appointments table
+```
+
+```{r clean_nlp_medication_dataset}
+medication_nlp_clean_alt <- 
+  medication_nlp %>% select(c(brc_id, document_id, document_date, drug_name, dmd_drug_id)) %>% 
+
+  mutate(across(c(drug_name), as_factor)) %>% 
+  mutate(across(c(document_date), as_date)) %>% 
+  filter(as.Date(document_date)>="2011-01-01", as.Date(document_date)<="2024-12-31") %>% 
+  mutate(patient_id_clean=brc_id %>%  str_trim() %>% str_to_lower()) %>% 
+  
+  #add nlp medication flag
+  mutate(table_nlp_med = "nlp_medication") %>% 
+  
+  #arrange  
+  arrange(patient_id_clean, document_date) %>% group_by(patient_id_clean) %>% 
+  ungroup() %>% arrange(desc(document_date),  patient_id_clean) %>% 
+  select(-brc_id)  %>%  
+  distinct(patient_id_clean, .keep_all=TRUE) %>% relocate(patient_id_clean)
+```
+
+```{r clean_nlp_psychotherapy_dataset}
+psychotherapy_nlp_clean_alt <- 
+  psychotherapy_nlp %>% select(c(brc_id, document_id, document_date, group_name)) %>% 
+
+  mutate(across(c(group_name), as_factor)) %>% 
+  mutate(across(c(document_date), as_date)) %>% 
+  filter(as.Date(document_date)>="2011-01-01", as.Date(document_date)<="2024-12-31") %>% 
+  mutate(patient_id_clean=brc_id %>%  str_trim() %>% str_to_lower()) %>% 
+  #add nlp psychotherapy flag
+  mutate(table_nlp_psych = "nlp_psych") %>% 
+  #arrange  
+  arrange(patient_id_clean, document_date) %>% group_by(patient_id_clean) %>% 
+  ungroup() %>%  
+  select(-brc_id)%>%  
+  distinct(patient_id_clean, .keep_all=TRUE)%>% relocate(patient_id_clean)
+```
+
+```{r combining medication and psychotherapy to treatment table}
+df_treatment <- list(medication_nlp_clean_alt, psychotherapy_nlp_clean_alt)
+by_cols2 <- c("patient_id_clean")
+treatment0 <- Reduce(function(x, y) full_join(x, y, by = by_cols2), df_treatment) 
+```
+
+```{r cleaning treatment table}
+treatment1 <- 
+  treatment0 %>% mutate(medication=factor(case_when(is.na(table_nlp_med)~"no", TRUE ~ "yes")), psychotherapy=factor(case_when(is.na(table_nlp_psych)~"no", TRUE ~ "yes")),
+  any_treatment=factor(case_when(table_nlp_med=="nlp_medication" | table_nlp_psych=="nlp_psych" ~ "yes", TRUE ~ "no")),  both_treatment=factor(case_when(table_nlp_med=="nlp_medication" & table_nlp_psych=="nlp_psych" ~ "yes", TRUE ~ "no"))) %>%
+  mutate(tx_strata=factor(case_when(medication=="yes" ~ "medication", psychotherapy=="yes" ~"psychotherapy", TRUE ~ "none")))  %>% mutate(document_date=coalesce(document_date.x, document_date.y)) %>%  select(-c(document_id.x, document_date.x, dmd_drug_id:table_nlp_psych))
+```
+
+```{r eval=FALSE, include=FALSE}
+#set to do not run
+admission_clean_alt <- admissions %>% 
+  mutate(across(c(admission_source, admission_method, discharge_destination, discharge_method), as_factor)) %>% 
+  mutate(across(c(admission_date, discharge_date), as_date)) %>% 
+  filter(as.Date(admission_date)>="2011-01-01", as.Date(admission_date)<="2024-12-31") %>% 
+  mutate(length_of_stay=as.numeric(discharge_date-admission_date)) %>% 
+  mutate(patient_id_clean=brc_id %>%  str_trim() %>% str_to_lower()) %>% 
+  #add inpatient_flag
+  mutate(table_adm= as.factor("inpatient")) %>%
+  rename(inpatient_disch_date=discharge_date) %>% 
+ #ensuring blanks are flagged as NA
+  mutate(across(c(admission_source, admission_method, discharge_method, discharge_destination),~as.factor(na_if(str_trim(as.character(.)), "")))) %>% 
+ #arrange admissions
+ arrange(patient_id_clean, admission_date) %>% group_by(patient_id_clean) %>%  mutate(
+    first_admission_date = min(admission_date, na.rm =TRUE)) %>%
+  ungroup() %>%
+ #ensuring no duplicates
+ distinct(patient_id_clean, .keep_all=TRUE) %>%
+ #removing irrelevant columns and applying study interval   
+  select(-c(brc_id, stay_duration, admission_source, discharge_destination, admission_method, discharge_method)) %>% relocate(patient_id_clean) 
+```
+
+```{r eval=FALSE, include=FALSE}
+#set to do not run
+adm_clean <- admissions %>% mutate(patient_id_clean=brc_id %>%  str_trim() %>% str_to_lower()) %>% 
+  filter(as.Date(admission_date)>="2011-01-01", as.Date(admission_date)<="2024-12-31") %>% 
+  select(c(patient_id_clean, admission_date))
+
+setDT(adm_clean)
+setDT(ref_appt)
+setDT(admission_clean_alt)
+
+setkey(ref_appt)
+
+adm_clean[ref_appt, c("first_edref_date", "fed_ref_disch_date") := .(i.first_edref_date, i.fed_ref_disch_date), on ="patient_id_clean"]
+
+n_table <- adm_clean[
+  ref_appt, 
+      on = "patient_id_clean"
+    ][
+  ,
+  .(
+    n_adm = if (all(is.na(first_edref_date))||all(is.na(fed_ref_disch_date))) {
+      NA_integer_
+   } else {
+      sum(admission_date>=first_edref_date[1] &  admission_date<=fed_ref_disch_date[1],
+          na.rm = TRUE
+  )
+  }
+),
+    by = patient_id_clean
+    ]
+    
+admission_clean_alt[n_table, n_adm :=i.n_adm, on = "patient_id_clean"]
+```
+
+```{r}
+#saveRDS(admission_clean_alt, "admission_clean_alt.rds")
+admission_clean_alt <- readRDS("admission_clean_alt.rds")
+```
+
+```{r clean_diagnosis_data_structured}
+diagnosis_clean_alt <- 
+  diagnosis %>% 
+  mutate(across(c(icd10_code, icd10_description, icd11_code, icd11_description, coding_scheme, removal_reason_code, removal_reason_description), as_factor)) %>% 
+  mutate(across(c(diagnosis_start_date, diagnosis_end_date, removal_date, entry_date), as_date)) %>% 
+  filter(as.Date(diagnosis_start_date)>="2011-01-01", as.Date(diagnosis_start_date)<="2024-12-31") %>%
+  mutate(patient_id_clean=brc_id %>%  str_trim() %>% str_to_lower()) %>% 
+  #ensuring blanks are flagged as NA
+  mutate(across(c(removal_reason_code, removal_reason_description),~as.factor(na_if(str_trim(as.character(.)), "")))) %>% 
+  #differentiating ED from the rest
+  mutate(ed_label=case_when(str_detect(as.character(icd10_code), "^F50") ~ "ED", TRUE ~ "non_ED")) %>% mutate(ed_label=as.factor(ed_label)) %>% 
+  #add add str_diagnosis flag
+  mutate(table_str_diag = "str_diagnosis") %>% 
+  #arrange diagnoses 
+  arrange(patient_id_clean, diagnosis_start_date) %>% group_by(patient_id_clean) %>% mutate(
+    first_diag_date = min(diagnosis_start_date, na.rm =TRUE)) %>%
+  ungroup() %>% arrange(desc(diagnosis_start_date),  patient_id_clean) %>% 
+  select(-c(brc_id, removal_reason_description, removal_date, diagnosis_end_date, icd11_code, struc_diag_duration_days, icd11_description, removal_reason_code, coding_scheme)) %>%  
+  distinct(patient_id_clean, .keep_all=TRUE) %>% relocate(patient_id_clean)
+```
+
+```{r clean_nlp_diagnosis_dataset, eval=FALSE, include=FALSE}
+diagnosis_nlp_clean_alt <- 
+  diagnosis_nlp %>% select(-c(icd10_extraction_clean, trust_id:end_1, pbl_sentence_id, extraction_id, diagnosis_status, diagnosis_experiencer)) %>% 
+  mutate(across(c(icd10_code, icd10_label), as_factor)) %>% 
+  mutate(across(c(document_date), as_date)) %>% 
+  rename(entry_date = document_date) %>%
+  filter(as.Date(entry_date)>="2011-01-01", as.Date(entry_date)<="2024-12-31") %>% 
+  mutate(patient_id_clean=brc_id %>%  str_trim() %>% str_to_lower()) %>% 
+  #differentiating ED from the rest
+  mutate(ed_label_nlp=case_when(str_detect(as.character(icd10_code), regex("^F50", ignore_case = TRUE)) ~ "ED", TRUE ~ "non_ED")) %>% mutate(ed_label_nlp=as.factor(ed_label_nlp)) %>%
+  #add add nlp_diagnosis flag
+  mutate(table_nlp_diag = "nlp_diagnosis") %>% 
+  #arrange diagnoses 
+  arrange(patient_id_clean, entry_date) %>% group_by(patient_id_clean) %>%  mutate(
+    first_nlp_diagnosis_date = min(entry_date, na.rm =TRUE)) %>%
+  ungroup() %>% 
+  select(-brc_id) %>%   
+  distinct(patient_id_clean, .keep_all=TRUE) %>% relocate(patient_id_clean)
+```
+
+
+```{r combining structured diagnosis and NLP-inferred diagnosis into one diagnosis table, eval=FALSE, include=FALSE}
+df_diagnosis <- list(diagnosis_clean_alt, diagnosis_nlp_clean_alt)
+by_cols1 <- c("patient_id_clean")
+diagnosis0 <- Reduce(function(x, y) full_join(x, y, by = by_cols1), df_diagnosis) 
+```
+
+```{r cleaning diagnosis table, eval=FALSE, include=FALSE}
+diagnosis1 <-  diagnosis0 %>% mutate(both_diagnosis=factor(case_when(!is.na(icd10_code.x) & !is.na(icd10_code.y) ~ "yes", TRUE ~ "no")), 
+  any_diagnosis=factor(case_when(!is.na(icd10_code.x) | !is.na(icd10_code.y) ~ "yes", TRUE ~ "no")), any_ED=factor(case_when(ed_label =="ED" | ed_label_nlp == "ED"~"yes", TRUE~"no"))) %>% mutate(first_diag_date=coalesce(first_diagnosis_date, first_nlp_diagnosis_date)) 
+```
+
+```{r deriving referrals nearest to first eating disorder diagnosis for patients without ED referrals}
+dx <- as.data.table(diagnosis_clean_alt)
+setkey(ref_appt, patient_id_clean, referraldatetime)
+dx[, fed_ref_date :=ref_appt[dx,
+                             on=.(patient_id_clean, referraldatetime<first_diag_date),
+                             mult="last",
+                             x.referraldatetime]]
+```
+
+```{r cleaning up table of referrals associated with ED diagnosis}
+dx <- dx %>% select(-c(diagnosis_start_date, entry_date, table_str_diag))
+```
+**creating analysis-ready data**
+```{r}
+cohort0_all_no_nlp <- 
+  ref_appt %>% inner_join(dx, by = "patient_id_clean") %>%  mutate(first_ed_ref_date=coalesce(first_edref_date, fed_ref_date)) %>% select(-c(first_edref_date, fed_ref_date))
+```
+
+```{r}
+cohort1_all_no_nlp <-
+  cohort0_all_no_nlp %>% 
+  left_join(admission_clean_alt, by="patient_id_clean") %>% filter(is.na(first_admission_date) | (first_admission_date>=first_ref_date & first_admission_date<=fref_disch_date)) %>% #ensuring admission after first referral and before discharge 
+  left_join(treatment1, by="patient_id_clean") %>% filter(is.na(document_date) | (document_date>=first_ref_date & document_date<=fref_disch_date)) #ensuring treatment after first referral and before discharge
+```
+
+```{r}
+cohort_master_no_nlp <- cohort1_all_no_nlp %>% 
+  inner_join(master1%>% select(patient_id_clean, date_of_birth, ethnicity, gender, imd_quintile, date_of_registration, date_of_death), by="patient_id_clean")%>% 
+  rename(ed_label_ehr=ed_label, ed_ref_code=ed_ref, inpatient=table_adm) %>% 
+  mutate(across(c(medication:tx_strata, ed_label_ehr, ed_ref_code, inpatient), ~ fct_explicit_na(.x, na_level="no") %>% fct_drop()))%>% 
+  mutate(inpatient=recode(inpatient, "inpatient"="yes")) %>% 
+  mutate(date=coalesce(first_ref_date, date_of_registration)) %>% #for patients with demographic details but no referral date, age will be calculated from date_of _registration
+  mutate(cohort1=factor(ifelse(ed_ref_code== "ED", 1, 0)), cohort2=factor(ifelse(ed_label_ehr== "ED", 1, 0))) %>% 
+  mutate(source_strata=factor(case_when(cohort1==1 ~ "ed_referral_team", cohort2==1 ~"str", TRUE ~ "none"))) %>% 
+  mutate(age=floor(time_length(interval(date_of_birth, date), "years")), age=round(age, 1), age_cat=cut(age, breaks = c(0, 16.9, 25, 40, 65, 107), labels = c("under-17", "17-24", "25-39", "40-64", "65+"))) %>%
+  select(-c(referraldatetime, dischargedatetime, teamreferredto, admission_date, inpatient_disch_date, document_date, table_ref, date_of_registration, date_of_birth))
+```
+
+```{r}
+cohort_master_noed <- 
+  cohort_master %>% select(-c(ed_ref_code, ed_label_ehr, patient_id_clean)) %>% 
+  mutate(ethnicity=relevel(ethnicity, ref="White"), age_cat=relevel(age_cat, ref="17-24"), inpatient=relevel(inpatient, ref = "yes"), medication = relevel(medication, ref = "yes"), psychotherapy = relevel(psychotherapy, ref = "yes"))
+```
+
+```{r}
+cohort_master_noedx <- droplevels(subset(cohort_master_ed, source_strata !="none"))
+```
+
+```{r ED cohort final without nlp diagnosis}
+cohort_master_noed0 <- 
+ cohort_master_noedx %>% mutate(icd10_description=recode(icd10_description, 'Atypical anorexia nervosa'="Anorexia nervosa", 'Atypical bulimia nervosa'="Bulimia nervosa", 'Overeating associated with other psychological disturbances' ="Other eating disorders", 'Vomiting associated with other psychological disturbances' ="Other eating disorders", 'Eating disorders'="Other eating disorders", 'Eating disorder, unspecified'="Other eating disorders", 'Avoidant.restrictive food intake disorder'="Other eating disorders", 'Eating disorders'="Other eating disorders"))%>% 
+  #ensured referrals precede appointment
+  mutate(waiting_time=if_else(first_appt_after_fed_ref>=first_ed_ref_date, as.numeric(first_appt_after_fed_ref-first_ed_ref_date), NA_real_)) %>% 
+mutate(outpatient_days=if_else(!is.na(first_ed_ref_date)&first_appt_after_fed_ref<=fed_ref_disch_date, as.numeric(fed_ref_disch_date-first_appt_after_fed_ref), NA_real_)) %>% 
+   mutate(observation_years=round(time_length(interval(first_appt_after_fed_ref, fed_ref_disch_date), "years"),1)) %>% #observation year is integer
+   mutate(appointment_rate=if_else(!is.na(first_ed_ref_date)&observation_years>0, (n_appts_to_fed_ref_disch/observation_years), NA_real_)) %>% mutate(appointment_rate=round(appointment_rate, 1)) #observation year at least 1
+```
+
+```{r inspecting research ready data: descriptives}
+summary(cohort_master_noed0)
+```
+
+```{r}
+#check that diagnosis preceded death where applicable
+
+cohort_master_noed0 %>% filter(!is.na(date_of_death)) %>% 
+  mutate(diag_after_death=first_diag_date>date_of_death) %>% count(diag_after_death)
+```
+
+**Pre-modeling data preparation**
+```{r analysis ready data without nlp diagnosis}
+analysis1_no_nlp <- 
+  cohort_master_noed0 %>% filter(gender!="Not known")%>% 
+  mutate(ethnicity =recode(ethnicity, 'Mixed'="Minority", 'Other'="Minority", 'Asian' ="Minority", 'Black' ="Minority")) %>% 
+  select(-c(first_ref_date:n_appts_to_fref_disch, icd10_code:first_ed_ref_date, any_treatment,both_treatment, length_of_stay, date:cohort2, age)) 
+  
+
+analysis1_wait_no_nlp    <- analysis1_no_nlp %>% drop_na(waiting_time)    %>% filter(waiting_time > 0) #screen out null, negative or zero values
+analysis1_outdays_no_nlp <- analysis1_no_nlp %>% drop_na(outpatient_days) %>% filter(outpatient_days > 0)#screen out null, negative or zero values
+analysis1_apt_no_nlp <- analysis1_no_nlp %>% drop_na(n_appts_to_fed_ref_disch) %>% filter(observation_years > 0)#screen out null, negative or zero values
+```
