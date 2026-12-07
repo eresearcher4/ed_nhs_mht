@@ -9,17 +9,6 @@ output: html_document
 Sys.setenv(TZ='UTC')
 ```
 
-```{r, echo=FALSE}
-.libPaths(c("E:/awp/Admin/Eze/eating_disorder_project/R/win-library/4.0", .libPaths()))
-#hide chunk when knitting
-```
-
-```{r eval=FALSE, include=FALSE}
-#install.packages("emmeans", lib = "E:/awp/Admin/Eze/rscripts/R/win-library/4.0")
-
-#remove.packages("logistf")
-```
-
 ```{r include=FALSE}
 library(MASS)
 library(broom)
