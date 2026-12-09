@@ -23,7 +23,7 @@ The project supports research into:
 ```text
 .
 ├── cleaning_ed_all.Rmd             # Data cleaning and cohort construction
-├── cleaning_ed_no_nlp.Rmd             # Cohort creation excluding NLP-derived cases
+├── cleaning_ed_no_nlp.Rmd          # Cohort creation excluding NLP-derived cases
 ├── explore_and_summary.Rmd         # Descriptive analyses
 ├── modeling2.Rmd                   # Statistical modelling
 ├── modeling_viz.Rmd                # Visualisation of modelling results
@@ -109,6 +109,7 @@ Produces:
 - Demographic characteristics
 - Source-specific descriptive tables
 - Cohort overlap statistics
+- Trend plots
 
 ---
 
@@ -140,8 +141,6 @@ modeling_viz.Rmd
 Produces:
 
 - Forest plots
-- Cohort visualisations
-- Trend figures
 - Publication-ready graphics
 
 ---
@@ -157,8 +156,7 @@ validation_and_output.Rmd
 Produces:
 
 - Validation summaries
-- Final tables
-- Exportable outputs
+- NLP model concept annotation
 
 ---
 
