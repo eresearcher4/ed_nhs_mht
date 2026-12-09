@@ -23,7 +23,7 @@ The project supports research into:
 ```text
 .
 ├── cleaning_ed_all.Rmd             # Data cleaning and cohort construction
-├── clean_ed_no_nlp.Rmd             # Cohort creation excluding NLP-derived cases
+├── cleaning_ed_no_nlp.Rmd             # Cohort creation excluding NLP-derived cases
 ├── explore_and_summary.Rmd         # Descriptive analyses
 ├── modeling2.Rmd                   # Statistical modelling
 ├── modeling_viz.Rmd                # Visualisation of modelling results
@@ -88,7 +88,7 @@ Main tasks:
 Run:
 
 ```r
-clean_ed_no_nlp.Rmd
+cleaning_ed_no_nlp.Rmd
 ```
 
 Used for sensitivity analyses excluding NLP-derived case identification.
@@ -188,7 +188,7 @@ Recommended execution order:
 ```text
 cleaning_ed_all.Rmd
        ↓
-clean_ed_no_nlp.Rmd
+cleaning_ed_no_nlp.Rmd
        ↓
 explore_and_summary.Rmd
        ↓
@@ -261,6 +261,7 @@ to the repository root.
 **Ezekwesiri Nwanosike**  
 Senior Research Associate  
 Electronic Health Records Data, Epidemiology and Health Data Science
+University of Bristol
 
 ---
 
