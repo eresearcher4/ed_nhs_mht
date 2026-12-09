@@ -133,7 +133,7 @@
 #         psychotherapy_status | NLP-derived classification of psychotherapy extraction based on temporal context of source sentence [eg *is receiving=patient is receiving psychotherapy at time of note creation]     
 #	  version | not applicable
 
-NB folder contains sql scripts fro extracting raw data from database and look up table for reidentifying relevant patients. 
+NB folder contains sql scripts for extracting raw data from database and look up table for reidentifying relevant patients. 
 
 
 
