@@ -116,6 +116,7 @@ make_desc_table(data=cohort_master_ed0 %>% filter(cohort2==1&cohort1==0&ed_label
 make_desc_table(data=cohort_master_ed0 %>% filter(ed_label_nlp=="ED"&cohort2==0&cohort1==0), cohort_label="patients (NLP)", csv_file = "nlp_ed_stats.csv", csv_title = "ED NLP descriptives")
 ```
 
+**yearly breakdown per cohort**
 ```{r applies to cleaning_ed_no_nlp.Rmd file}
 cohort_master_ed_var <- cohort_master%>% 
 mutate(source_strata1=factor(case_when(cohort1==1 ~ "ed_referral_team", cohort2==1&cohort1==0&ed_label_nlp!="ED" ~"str", ed_label_nlp=="ED"&cohort2==0&cohort1==0 ~"nlp", TRUE ~ "none")))
@@ -168,3 +169,25 @@ s1 <-
 ggsave(here("output", "figures", "cohorts_trend_no_nlp.png"), plot = s1)
 ```
 
+**yearly breakdown for referral data only**
+```{r}
+ref_trend <- ref_appt %>% filter(ed_ref=="ED") %>% select(c(patient_id_clean, referraldatetime))
+
+yearly_prop3 <- ref_trend %>%
+  mutate(year=year(referraldatetime)) %>% 
+  group_by(year) %>% 
+  summarise(
+    n_cases=n_distinct(patient_id_clean),
+    .groups = "drop"
+  ) %>% 
+  group_by(year) %>% 
+  ungroup()
+
+s2 <- 
+  ggplot(yearly_prop3, aes(x=year, y=n_cases)) +
+  geom_line(linewidth=1.2) +
+  geom_point(size=3)+
+  labs(x="year", y="cases recorded", title="yearly breakdown of patients referred to ED specialist teams") + theme_minimal()
+
+ggsave(here("output", "figures", "ed_referral_trend.png"), plot = s2)
+```
